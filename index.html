@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<style>body{margin:0}</style>
+<title>Jarvis</title>
+<style>
+/* one screen: header, orb, conversation, type box */
+:root{--bg:#06121c;--panel:#0d2231;--fg:#e8f6ff;--dim:#8fb0c4;--arc:#4fd8ff;color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+main{height:100%;max-width:520px;margin:auto;display:flex;flex-direction:column;gap:12px;padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));box-sizing:border-box}
+h1{font-size:15px;letter-spacing:.35em;margin:0;text-align:center;color:var(--arc)}
+#orb{width:150px;height:150px;flex:none;margin:6px auto;border-radius:50%;border:2px solid var(--arc);background:radial-gradient(circle,#dffaff 0 9%,var(--arc) 18%,#0b3a52 45%,var(--bg) 70%);box-shadow:0 0 24px #4fd8ff55;color:var(--fg);cursor:pointer}
+#orb.on{animation:p 1.8s ease-in-out infinite}
+#orb.awake{animation-duration:.6s}
+@keyframes p{50%{box-shadow:0 0 55px #4fd8ffcc;transform:scale(1.05)}}
+@media (prefers-reduced-motion:reduce){#orb.on{animation:none;border-width:6px}}
+#status{text-align:center;color:var(--dim);margin:0}
+#log{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.m{padding:9px 13px;border-radius:14px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel)}
+.me{align-self:flex-end;background:#135a7a}
+form{display:flex;gap:8px}
+input{flex:1;min-width:0;font:inherit;padding:11px 14px;border-radius:22px;border:1px solid #27506a;background:var(--panel);color:var(--fg)}
+form button{font:inherit;font-weight:600;border:0;border-radius:22px;padding:0 18px;background:var(--arc);color:#032230}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+</style>
+<main>
+<h1>JARVIS</h1>
+<button id="orb" aria-label="Start or stop listening"></button>
+<p id="status" role="status">Tap the circle, then say "Jarvis"</p>
+<div id="log" aria-live="polite"><div class="m">Hello. Try "Jarvis, what time is it?" or "Jarvis, set a timer for 2 minutes."</div></div>
+<form id="f"><input id="q" placeholder="Or type here" aria-label="Message Jarvis" autocomplete="off"><button>Send</button></form>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const orb=$("orb"),status=$("status"),log=$("log");
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec,listening=false,speaking=false,awakeUntil=0;
+function add(text,me){const d=document.createElement("div");d.className="m"+(me?" me":"");d.textContent=text;log.append(d);log.scrollTop=log.scrollHeight;return d}
+function idle(){orb.classList.toggle("on",listening);orb.classList.remove("awake");status.textContent=listening?'Listening for "Jarvis"':'Tap the circle, then say "Jarvis"'}
+function say(text){
+  if(!window.speechSynthesis)return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);u.rate=1.05;
+  speaking=true;try{rec&&rec.abort()}catch(e){}
+  u.onend=u.onerror=()=>{speaking=false;start()};
+  speechSynthesis.speak(u);
+}
+function reply(t){add(t);say(t)}
+async function handle(text){
+  add(text,true);
+  const t=text.toLowerCase();
+  let m=t.match(/timer (?:for )?(\d+|one|a) ?(second|minute|hour)/)||t.match(/(\d+|one|a)[ -](second|minute|hour) timer/);
+  if(m){const n=+m[1]||1,ms=n*{second:1e3,minute:6e4,hour:36e5}[m[2]];
+    setTimeout(()=>{reply("Time is up. Your "+n+" "+m[2]+" timer is done.");navigator.vibrate&&navigator.vibrate([400,200,400])},ms);
+    return reply("Timer set for "+n+" "+m[2]+(n>1?"s":"")+". Keep me open.");}
+  if(/^what(?:'s| is)? ?(?:the )?time(?: is it)?\??$/.test(t))return reply("It's "+new Date().toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})+".");
+  if(/^what(?:'s| is) (?:the |today'?s )?(date|day)( is it| today)?\??$|^what day is it/.test(t))return reply("It's "+new Date().toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"})+".");
+  const d=add("I can't answer that myself yet. ");
+  const l=document.createElement("a");l.href="https://www.google.com/search?q="+encodeURIComponent(text);l.target="_blank";l.rel="noopener";l.textContent="Tap to search it";l.style.color="var(--arc)";
+  d.append(l);say("I can't answer that myself yet. Tap to search it.");
+}
+function heard(s){
+  s=s.trim();if(!s)return;
+  const m=s.match(/\bjarvis\b[,.!?]?\s*(.*)/i);
+  if(m){if(m[1]){awakeUntil=0;idle();handle(m[1])}else{awakeUntil=Date.now()+8000;orb.classList.add("awake");status.textContent="Yes? I'm listening";setTimeout(()=>{if(Date.now()>=awakeUntil)idle()},8100)}}
+  else if(Date.now()<awakeUntil){awakeUntil=0;idle();handle(s)}
+}
+function start(){
+  if(!listening||speaking||!SR)return;
+  try{rec.start()}catch(e){}
+}
+function noVoice(){listening=false;idle();status.textContent="Voice isn't available here. Open the link in Safari or Chrome, or type below."}
+if(SR){
+  rec=new SR();rec.lang="en-US";rec.continuous=true;
+  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)heard(e.results[i][0].transcript)};
+  rec.onerror=e=>{if(["not-allowed","service-not-allowed","audio-capture"].includes(e.error))noVoice()};
+  rec.onend=()=>setTimeout(start,300);
+}
+orb.onclick=()=>{
+  if(!SR)return noVoice();
+  listening=!listening;idle();
+  if(listening){speechSynthesis&&speechSynthesis.speak(new SpeechSynthesisUtterance(""));start()}else rec.abort();
+};
+$("f").onsubmit=e=>{e.preventDefault();const v=$("q").value.trim();if(!v)return;$("q").value="";handle(v.replace(/^jarvis[,\s]*/i,"")||v)};
+</script>
